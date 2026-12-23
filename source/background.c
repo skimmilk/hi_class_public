@@ -560,6 +560,27 @@ int background_functions(
     rho_de += pvecback[pba->index_bg_rho_lambda];
   }
 
+  /* Skordis-Zlosnik AeST dust-like sector */
+  if (pba->has_aest == _TRUE_) {
+    double rho_aest, w_aest, cad2_aest, Q_aest, Kp_aest;
+    class_call(background_aest_quantities(pba, a, &rho_aest, &w_aest, &cad2_aest, &Q_aest, &Kp_aest),
+               pba->error_message, pba->error_message);
+    pvecback[pba->index_bg_rho_aest] = rho_aest;
+    pvecback[pba->index_bg_w_aest] = w_aest;
+    pvecback[pba->index_bg_cad2_aest] = cad2_aest;
+    pvecback[pba->index_bg_Q_aest] = Q_aest;
+    pvecback[pba->index_bg_Kp_aest] = Kp_aest;
+    rho_tot += rho_aest;
+    p_tot += w_aest * rho_aest;
+    dp_dloga += -3. * (1. + w_aest) * cad2_aest * rho_aest;
+    if (w_aest <= 1.0 / 3.0) {
+      rho_m += rho_aest - 3. * w_aest * rho_aest;
+      rho_r += 3. * w_aest * rho_aest;
+    } else {
+      rho_m += rho_aest;
+    }
+  }
+
   /* fluid with w(a) and constant cs2 */
   if (pba->has_fld == _TRUE_) {
 
@@ -699,6 +720,221 @@ int background_functions(
 
   return _SUCCESS_;
 
+}
+
+/**
+ * Initialize Skordis-Zlosnik (2021) AeST conserved first integral I_0 = K'(Q(a=1))
+ * from Omega0_aest, aest_K2, aest_Q0, aest_Z0, and aest_type.
+ */
+int background_aest_init(struct background * pba) {
+  double R0 = 3.0 * pba->Omega0_aest * pba->H0 * pba->H0;
+  double K2 = pba->aest_K2;
+  double Q0 = pba->aest_Q0;
+  double Z0 = pba->aest_Z0;
+
+  class_test(pba->aest_KB <= 0.0 || pba->aest_KB >= 2.0,
+             pba->error_message,
+             "AeST stability requires 0 < aest_KB < 2 (got %g).", pba->aest_KB);
+  class_test(K2 <= 0.0 || Q0 <= 0.0,
+             pba->error_message,
+             "AeST requires aest_K2 > 0 and aest_Q0 > 0.");
+
+  if (pba->aest_type == 1) {
+    /* Quadratic: K(Q) = K2 * (Q - Q0)^2 */
+    double r = R0 / K2;
+    double x1 = r / (sqrt(Q0 * Q0 + r) + Q0);
+    pba->aest_I0 = 2.0 * K2 * x1;
+  }
+  else if (pba->aest_type == 2) {
+    /* Higgs-like: K(Q) = K2/(4 Q0^2) * (Q^2 - Q0^2)^2 */
+    double r = R0 / (K2 * Q0 * Q0);
+    double u1 = 2.0 * r / (1.0 + sqrt(1.0 + 3.0 * r));
+    double y1 = sqrt(1.0 + u1);
+    pba->aest_I0 = K2 * Q0 * y1 * u1;
+  }
+  else if (pba->aest_type == 3) {
+    /* Cosh: K(Q) = 2 K2 Z0^2 [cosh(Z) - 1], Z = (Q - Q0)/Z0 (Z0 = 0 is exact dust limit) */
+    class_test(Z0 < 0.0, pba->error_message, "AeST Cosh requires aest_Z0 >= 0.");
+    if (Z0 == 0.0) {
+      pba->aest_I0 = R0 / Q0;
+    } else {
+      double arg = R0 / (2.0 * K2 * Z0 * Q0);
+      double Z1 = asinh(arg);
+      int it;
+      for (it = 0; it < 30; it++) {
+        double th2 = tanh(0.5 * Z1);
+        double Q1 = Q0 + Z0 * Z1;
+        double log_sinh = (Z1 > 30.0) ? (Z1 - log(2.0)) : log(sinh(Z1));
+        double log_lhs = log(2.0 * K2 * Z0) + log_sinh + log(Q1 - Z0 * th2);
+        double f = log_lhs - log(R0);
+        if (fabs(f) < 1e-14) break;
+        double cothZ = (Z1 > 30.0) ? 1.0 : (cosh(Z1) / sinh(Z1));
+        double df = (Q1 * cothZ) / (Q1 - Z0 * th2);
+        Z1 -= f / df;
+        if (Z1 < 1e-30) Z1 = 1e-30;
+      }
+      pba->aest_I0 = 2.0 * K2 * Z0 * sinh(Z1);
+    }
+  }
+  else if (pba->aest_type == 4) {
+    /* Exp: K(Q) = 2 K2 Z0^2 [exp(Z^2) - 1], Z = (Q - Q0)/Z0 (Z0 = 0 is exact dust limit) */
+    class_test(Z0 < 0.0, pba->error_message, "AeST Exp requires aest_Z0 >= 0.");
+    if (Z0 == 0.0) {
+      pba->aest_I0 = R0 / Q0;
+    } else {
+      double C0 = R0 / (4.0 * K2 * Z0 * Q0);
+      double Z1;
+      if (C0 <= 1.0) {
+        Z1 = C0;
+      } else {
+        double ln2C2 = log(2.0) + 2.0 * log(C0);
+        double u = ln2C2 - log(fmax(1.0, ln2C2));
+        int k;
+        for (k = 0; k < 15; k++) {
+          double fu = u + log(u) - ln2C2;
+          u -= fu / (1.0 + 1.0 / u);
+        }
+        Z1 = sqrt(0.5 * u);
+      }
+      int it;
+      for (it = 0; it < 30; it++) {
+        double Z2 = Z1 * Z1;
+        double Q1 = Q0 + Z0 * Z1;
+        double K_over_Kp = (Z1 > 1e-12) ? (Z0 * (-expm1(-Z2)) / (2.0 * Z1)) : (0.5 * Z0 * Z1);
+        double bracket = Q1 - K_over_Kp;
+        double log_lhs = log(4.0 * K2 * Z0) + log(Z1) + Z2 + log(bracket);
+        double f = log_lhs - log(R0);
+        if (fabs(f) < 1e-14) break;
+        double df = Q1 * (1.0 + 2.0 * Z2) / (Z1 * bracket);
+        Z1 -= f / df;
+        if (Z1 < 1e-30) Z1 = 1e-30;
+      }
+      pba->aest_I0 = 4.0 * K2 * Z0 * Z1 * exp(Z1 * Z1);
+    }
+  }
+  else {
+    class_stop(pba->error_message, "Invalid aest_type = %d.", pba->aest_type);
+  }
+  return _SUCCESS_;
+}
+
+/**
+ * Evaluate exact Skordis-Zlosnik (2021) AeST background quantities at scale factor a.
+ * Returns CLASS-unit density rho_aest = 8*pi*G_tilde*rho_phys/3 [Mpc^-2],
+ * equation of state w_aest, adiabatic sound speed squared cad2_aest,
+ * Q_aest = dphi/dt [Mpc^-1], and Kp_aest = dK/dQ = I_0/a^3 [Mpc^-1].
+ */
+int background_aest_quantities(
+                               struct background * pba,
+                               double a,
+                               double * rho_aest,
+                               double * w_aest,
+                               double * cad2_aest,
+                               double * Q_aest,
+                               double * Kp_aest
+                               ) {
+  double K2 = pba->aest_K2;
+  double Q0 = pba->aest_Q0;
+  double Z0 = pba->aest_Z0;
+  double Kp = pba->aest_I0 / (a * a * a);
+  *Kp_aest = Kp;
+
+  if (pba->aest_type == 1) {
+    double x = Kp / (2.0 * K2);
+    double Q = Q0 + x;
+    double eightpiG_rho = K2 * x * (2.0 * Q0 + x);
+    *rho_aest = eightpiG_rho / 3.0;
+    *w_aest = x / (2.0 * Q0 + x);
+    *cad2_aest = x / Q;
+    *Q_aest = Q;
+  }
+  else if (pba->aest_type == 2) {
+    /* Solve u * sqrt(1 + u) = C = Kp / (K2 * Q0) */
+    double C = Kp / (K2 * Q0);
+    double u = (C < 1.0) ? C : pow(C, 2.0 / 3.0);
+    int it;
+    for (it = 0; it < 20; it++) {
+      double s = sqrt(1.0 + u);
+      double f = u * s - C;
+      if (fabs(f) <= 1e-14 * fmax(1.0, C)) break;
+      double df = (2.0 + 3.0 * u) / (2.0 * s);
+      u -= f / df;
+      if (u < 0.0) u = 0.0;
+    }
+    double Q = Q0 * sqrt(1.0 + u);
+    double eightpiG_rho = K2 * Q0 * Q0 * u * (1.0 + 0.75 * u);
+    *rho_aest = eightpiG_rho / 3.0;
+    *w_aest = u / (4.0 + 3.0 * u);
+    *cad2_aest = u / (2.0 + 3.0 * u);
+    *Q_aest = Q;
+  }
+  else if (pba->aest_type == 3) {
+    if (Z0 == 0.0) {
+      *rho_aest = (Q0 * Kp) / 3.0;
+      *w_aest = 0.0;
+      *cad2_aest = 0.0;
+      *Q_aest = Q0;
+    } else {
+      double arg = Kp / (2.0 * K2 * Z0);
+      double Z = asinh(arg);
+      double Q = Q0 + Z0 * Z;
+      double th2 = tanh(0.5 * Z);
+      double K_over_Kp = Z0 * th2;
+      double bracket = Q - K_over_Kp;
+      *rho_aest = (bracket * Kp) / 3.0;
+      *w_aest = K_over_Kp / bracket;
+      *cad2_aest = (Z0 * tanh(Z)) / Q;
+      *Q_aest = Q;
+    }
+  }
+  else if (pba->aest_type == 4) {
+    if (Z0 == 0.0) {
+      *rho_aest = (Q0 * Kp) / 3.0;
+      *w_aest = 0.0;
+      *cad2_aest = 0.0;
+      *Q_aest = Q0;
+    } else {
+      double C = Kp / (4.0 * K2 * Z0);
+      double Z;
+      if (C <= 1e-8) {
+        Z = C * (1.0 - C * C);
+      } else if (C <= 1.0) {
+        Z = C;
+        int it;
+        for (it = 0; it < 20; it++) {
+          double eZ2 = exp(Z * Z);
+          double f = Z * eZ2 - C;
+          if (fabs(f) <= 1e-14 * C) break;
+          double df = (1.0 + 2.0 * Z * Z) * eZ2;
+          Z -= f / df;
+          if (Z < 0.0) Z = 0.0;
+        }
+      } else {
+        double ln2C2 = log(2.0) + 2.0 * log(C);
+        double u = ln2C2 - log(fmax(1.0, ln2C2));
+        int it;
+        for (it = 0; it < 20; it++) {
+          double fu = u + log(u) - ln2C2;
+          if (fabs(fu) <= 1e-14 * fmax(1.0, fabs(ln2C2))) break;
+          u -= fu / (1.0 + 1.0 / u);
+          if (u < 1e-12) u = 1e-12;
+        }
+        Z = sqrt(0.5 * u);
+      }
+      double Z2 = Z * Z;
+      double Q = Q0 + Z0 * Z;
+      double K_over_Kp = (Z > 1e-12) ? (Z0 * (-expm1(-Z2)) / (2.0 * Z)) : (0.5 * Z0 * Z);
+      double bracket = Q - K_over_Kp;
+      *rho_aest = (bracket * Kp) / 3.0;
+      *w_aest = K_over_Kp / bracket;
+      *cad2_aest = (Z0 * Z) / (Q * (1.0 + 2.0 * Z2));
+      *Q_aest = Q;
+    }
+  }
+  else {
+    class_stop(pba->error_message, "Invalid aest_type = %d.", pba->aest_type);
+  }
+  return _SUCCESS_;
 }
 
 /**
@@ -1224,6 +1460,7 @@ int background_indices(
   pba->has_scf = _FALSE_;
   pba->has_lambda = _FALSE_;
   pba->has_fld = _FALSE_;
+  pba->has_aest = _FALSE_;
   pba->has_ur = _FALSE_;
   pba->has_idr = _FALSE_;
   pba->has_curvature = _FALSE_;
@@ -1253,6 +1490,11 @@ int background_indices(
 
   if (pba->Omega0_fld != 0.)
     pba->has_fld = _TRUE_;
+
+  if ((pba->Omega0_aest != 0.) && (pba->aest_type != 0)) {
+    pba->has_aest = _TRUE_;
+    class_call(background_aest_init(pba), pba->error_message, pba->error_message);
+  }
 
   if (pba->Omega0_ur != 0.)
     pba->has_ur = _TRUE_;
@@ -1324,6 +1566,13 @@ int background_indices(
   /* - index for fluid */
   class_define_index(pba->index_bg_rho_fld,pba->has_fld,index_bg,1);
   class_define_index(pba->index_bg_w_fld,pba->has_fld,index_bg,1);
+
+  /* - indices for Skordis-Zlosnik AeST */
+  class_define_index(pba->index_bg_rho_aest,pba->has_aest,index_bg,1);
+  class_define_index(pba->index_bg_w_aest,pba->has_aest,index_bg,1);
+  class_define_index(pba->index_bg_cad2_aest,pba->has_aest,index_bg,1);
+  class_define_index(pba->index_bg_Q_aest,pba->has_aest,index_bg,1);
+  class_define_index(pba->index_bg_Kp_aest,pba->has_aest,index_bg,1);
 
   /* - index for ultra-relativistic neutrinos/species */
   class_define_index(pba->index_bg_rho_ur,pba->has_ur,index_bg,1);
@@ -2440,6 +2689,8 @@ int background_solve(
   pba->Omega0_nfsm =  pba->Omega0_b;
   if (pba->has_cdm == _TRUE_)
     pba->Omega0_nfsm += pba->Omega0_cdm;
+  if (pba->has_aest == _TRUE_)
+    pba->Omega0_nfsm += pba->Omega0_aest;
   if (pba->has_idm == _TRUE_)
     pba->Omega0_nfsm += pba->Omega0_idm;
   if (pba->has_dcdm == _TRUE_)

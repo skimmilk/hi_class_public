@@ -90,6 +90,14 @@ struct background
 
   double Omega0_cdm;      /**< \f$ \Omega_{0 cdm} \f$: cold dark matter */
 
+  double Omega0_aest;     /**< \f$ \Omega_{0,\rm AeST} \f$: Skordis-Zlosnik AeST dust-like sector */
+  int aest_type;          /**< AeST K(Q) type: 0=none, 1=quad, 2=higgs, 3=cosh, 4=exp */
+  double aest_KB;         /**< AeST vector kinetic coupling K_B in (0, 2) */
+  double aest_K2;         /**< AeST scalar Higgs-phase coupling K_2 > 0 */
+  double aest_Q0;         /**< AeST vacuum Q_0 [Mpc^-1] */
+  double aest_Z0;         /**< AeST Cosh/Exp scale Z_0 [Mpc^-1] */
+  double aest_I0;         /**< AeST conserved first integral I_0 = K'(Q(a=1)) [Mpc^-1] */
+
   double Omega0_idm; /**< \f$ \Omega_{0 idm} \f$: interacting dark matter with photons, baryons, and idr */
 
 
@@ -261,6 +269,11 @@ struct background
   int index_bg_rho_lambda;    /**< cosmological constant density */
   int index_bg_rho_fld;       /**< fluid density */
   int index_bg_w_fld;         /**< fluid equation of state */
+  int index_bg_rho_aest;      /**< AeST energy density */
+  int index_bg_w_aest;        /**< AeST equation of state w(a) */
+  int index_bg_cad2_aest;     /**< AeST adiabatic sound speed squared c_ad^2(a) */
+  int index_bg_Q_aest;        /**< AeST background Q(a) = dphi/dt [Mpc^-1] */
+  int index_bg_Kp_aest;       /**< AeST background dK/dQ = I_0/a^3 [Mpc^-1] */
   int index_bg_rho_idr;       /**< density of interacting dark radiation */
   int index_bg_rho_ur;        /**< relativistic neutrinos/relics density */
   int index_bg_rho_dcdm;      /**< dcdm density */
@@ -514,6 +527,7 @@ struct background
   short has_ncdm;      /**< presence of non-cold dark matter? */
   short has_lambda;    /**< presence of cosmological constant? */
   short has_fld;       /**< presence of fluid with constant w and cs2? */
+  short has_aest;      /**< presence of Skordis-Zlosnik AeST sector? */
   short has_ur;        /**< presence of ultra-relativistic neutrinos/relics? */
   short has_idr;       /**< presence of interacting dark radiation? */
   short has_smg;       /**< presence of scalar field? */
@@ -799,6 +813,20 @@ extern "C" {
                double phi,
                double phi_prime
                );
+
+  int background_aest_init(
+                           struct background * pba
+                           );
+
+  int background_aest_quantities(
+                                 struct background * pba,
+                                 double a,
+                                 double * rho_aest,
+                                 double * w_aest,
+                                 double * cad2_aest,
+                                 double * Q_aest,
+                                 double * Kp_aest
+                                 );
 
 #ifdef __cplusplus
 }

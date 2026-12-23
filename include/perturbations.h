@@ -605,6 +605,10 @@ struct perturbations_vector
   int index_pt_delta_fld;  /**< dark energy density in true fluid case */
   int index_pt_theta_fld;  /**< dark energy velocity in true fluid case */
   int index_pt_Gamma_fld;  /**< unique dark energy dynamical variable in PPF case */
+  int index_pt_delta_aest; /**< AeST effective density contrast delta */
+  int index_pt_theta_aest; /**< AeST effective velocity divergence theta (CLASS convention: k^2/a * theta_SZ) */
+  int index_pt_chi_aest;   /**< AeST gauge-invariant misalignment chi = Q*(a/k^2*theta + alpha) */
+  int index_pt_E_aest;     /**< AeST vector electric field E = d(alpha)/dt + Psi */
   int index_pt_phi_scf;  /**< scalar field density */
   int index_pt_phi_prime_scf;  /**< scalar field velocity */
   int index_pt_x_smg;  /**< scalar field perturbation */

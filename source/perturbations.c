@@ -550,6 +550,10 @@ int perturbations_init(
              ppt->error_message,
              "In the synchronous gauge, it is not self-consistent to assume no CDM: the later is used to define the initial timelike hypersurface. You can either add a negligible amount of CDM, or switch to newtonian gauge");
 
+  class_test((pba->has_aest == _TRUE_) && (ppt->gauge != newtonian),
+             ppt->error_message,
+             "Skordis-Zlosnik AeST linear perturbations require gauge = newtonian.");
+
   class_test ((ppr->tight_coupling_approximation < first_order_MB) ||
               (ppr->tight_coupling_approximation > compromise_CLASS),
               ppt->error_message,
@@ -4518,6 +4522,12 @@ int perturbations_vector_init(
       class_define_index(ppv->index_pt_Gamma_fld,pba->has_fld,index_pt,1); /* Gamma variable of PPF scheme */
     }
 
+    /* Skordis-Zlosnik AeST (4 scalar perturbation variables in Newtonian gauge: delta, theta, chi, E) */
+    class_define_index(ppv->index_pt_delta_aest,pba->has_aest,index_pt,1);
+    class_define_index(ppv->index_pt_theta_aest,pba->has_aest,index_pt,1);
+    class_define_index(ppv->index_pt_chi_aest,pba->has_aest,index_pt,1);
+    class_define_index(ppv->index_pt_E_aest,pba->has_aest,index_pt,1);
+
     /* scalar field */
 
     class_define_index(ppv->index_pt_phi_scf,pba->has_scf,index_pt,1); /* scalar field density */
@@ -5186,6 +5196,13 @@ int perturbations_vector_init(
           ppv->y[ppv->index_pt_Gamma_fld] =
             ppw->pv->y[ppw->pv->index_pt_Gamma_fld];
         }
+      }
+
+      if (pba->has_aest == _TRUE_) {
+        ppv->y[ppv->index_pt_delta_aest] = ppw->pv->y[ppw->pv->index_pt_delta_aest];
+        ppv->y[ppv->index_pt_theta_aest] = ppw->pv->y[ppw->pv->index_pt_theta_aest];
+        ppv->y[ppv->index_pt_chi_aest]   = ppw->pv->y[ppw->pv->index_pt_chi_aest];
+        ppv->y[ppv->index_pt_E_aest]     = ppw->pv->y[ppw->pv->index_pt_E_aest];
       }
 
       if (pba->has_scf == _TRUE_) {
@@ -6282,6 +6299,9 @@ int perturbations_initial_conditions(struct precision * ppr,
   if (pba->has_dcdm == _TRUE_) {
     rho_m += ppw->pvecback[pba->index_bg_rho_dcdm];
   }
+  if (pba->has_aest == _TRUE_) {
+    rho_m += ppw->pvecback[pba->index_bg_rho_aest];
+  }
   if (pba->has_dr == _TRUE_) {
     rho_r += ppw->pvecback[pba->index_bg_rho_dr];
     rho_nu += ppw->pvecback[pba->index_bg_rho_dr];
@@ -6424,6 +6444,17 @@ int perturbations_initial_conditions(struct precision * ppr,
           ppw->pv->y[ppw->pv->index_pt_theta_fld] = - k*ktau_three/4.*pba->cs2_fld/(4.-6.*w_fld+3.*pba->cs2_fld) * ppr->curvature_ini * s2_squared; /* from 1004.5509 */ //TBC:curvature
         }
         /* if use_ppf == _TRUE_, y[ppw->pv->index_pt_Gamma_fld] will be automatically set to zero, and this is what we want (although one could probably work out some small nonzero initial conditions: TODO) */
+      }
+
+      /* Skordis-Zlosnik AeST synchronous adiabatic pre-transform IC */
+      if (pba->has_aest == _TRUE_) {
+        double w_aest = ppw->pvecback[pba->index_bg_w_aest];
+        double cad2_aest = ppw->pvecback[pba->index_bg_cad2_aest];
+        double denom_aest = 4.0 - 6.0 * w_aest + 3.0 * cad2_aest;
+        ppw->pv->y[ppw->pv->index_pt_delta_aest] =
+          -ktau_two / 4.0 * (1.0 - om * tau / 5.0) * (1.0 + w_aest) * (4.0 - 3.0 * cad2_aest) / denom_aest * ppr->curvature_ini * s2_squared;
+        ppw->pv->y[ppw->pv->index_pt_theta_aest] =
+          -k * ktau_three / 4.0 * cad2_aest / denom_aest * ppr->curvature_ini * s2_squared;
       }
 
       if (pba->has_scf == _TRUE_) {
@@ -6718,6 +6749,10 @@ int perturbations_initial_conditions(struct precision * ppr,
         delta_cdm += ppw->pvecback[pba->index_bg_rho_dcdm] * ppw->pv->y[ppw->pv->index_pt_delta_dcdm];
         rho_cdm += ppw->pvecback[pba->index_bg_rho_dcdm];
       }
+      if (pba->has_aest == _TRUE_){
+        delta_cdm += ppw->pvecback[pba->index_bg_rho_aest] * ppw->pv->y[ppw->pv->index_pt_delta_aest];
+        rho_cdm += ppw->pvecback[pba->index_bg_rho_aest];
+      }
 
 
       if (rho_cdm > 0 ) {
@@ -6768,6 +6803,15 @@ int perturbations_initial_conditions(struct precision * ppr,
 
         ppw->pv->y[ppw->pv->index_pt_delta_fld] -= 3*(1.+w_fld)*a_prime_over_a*alpha;
         ppw->pv->y[ppw->pv->index_pt_theta_fld] += k*k*alpha;
+      }
+
+      /* Skordis-Zlosnik AeST Newtonian-gauge adiabatic IC (chi_ini = 0, E_ini = 0) */
+      if (pba->has_aest == _TRUE_) {
+        double w_aest = ppw->pvecback[pba->index_bg_w_aest];
+        ppw->pv->y[ppw->pv->index_pt_delta_aest] -= 3.0 * (1.0 + w_aest) * a_prime_over_a * alpha;
+        ppw->pv->y[ppw->pv->index_pt_theta_aest] += k * k * alpha;
+        ppw->pv->y[ppw->pv->index_pt_chi_aest] = 0.0;
+        ppw->pv->y[ppw->pv->index_pt_E_aest] = 0.0;
       }
 
       /* scalar field: check */
@@ -8321,6 +8365,34 @@ int perturbations_total_stress_energy(
         ppw->rho_plus_p_shear += 4./3.*ppw->pvecback[pba->index_bg_rho_idr]*shear_idr;
       ppw->delta_p += 1./3. * ppw->pvecback[pba->index_bg_rho_idr]*delta_idr;
       ppw->rho_plus_p_tot += 4./3. * ppw->pvecback[pba->index_bg_rho_idr];
+    }
+
+    /* Skordis-Zlosnik AeST contribution (before delta_cb so cb includes AeST dust) */
+    if (pba->has_aest == _TRUE_) {
+      double rho_aest  = ppw->pvecback[pba->index_bg_rho_aest];
+      double w_aest    = ppw->pvecback[pba->index_bg_w_aest];
+      double cad2_aest = ppw->pvecback[pba->index_bg_cad2_aest];
+      double KB        = pba->aest_KB;
+      double d_aest    = y[ppw->pv->index_pt_delta_aest];
+      double t_aest    = y[ppw->pv->index_pt_theta_aest];
+      double chi_aest  = y[ppw->pv->index_pt_chi_aest];
+      double E_aest    = y[ppw->pv->index_pt_E_aest];
+      double Pi_aest   = cad2_aest * d_aest
+                         + cad2_aest * k2 / (3.0 * a2 * rho_aest) * (KB * E_aest + (2.0 - KB) * chi_aest);
+
+      ppw->delta_rho += rho_aest * d_aest;
+      ppw->rho_plus_p_theta += (1.0 + w_aest) * rho_aest * t_aest;
+      ppw->delta_p += rho_aest * Pi_aest;
+      ppw->rho_plus_p_tot += (1.0 + w_aest) * rho_aest;
+
+      if (ppt->has_source_delta_m == _TRUE_) {
+        delta_rho_m += rho_aest * d_aest;
+        rho_m += rho_aest;
+      }
+      if ((ppt->has_source_delta_m == _TRUE_) || (ppt->has_source_theta_m == _TRUE_)) {
+        rho_plus_p_theta_m += (1.0 + w_aest) * rho_aest * t_aest;
+        rho_plus_p_m += (1.0 + w_aest) * rho_aest;
+      }
     }
 
     /* infer delta_cb abd theta_cb (perturbations from CDM and baryons) before adding ncdm */
@@ -11475,6 +11547,53 @@ int perturbations_derivs(double tau,
         dy[pv->index_pt_Gamma_fld] = ppw->Gamma_prime_fld; /* Gamma variable of PPF formalism */
       }
 
+    }
+
+    /** - ---> Skordis-Zlosnik AeST linear perturbations (PRL 127, 161302 Eqs. 12-15)
+     *  Evolved directly in (delta, theta, chi, E) where chi = Q*(a/k^2*theta + alpha)
+     *  and Q' = -3*a_prime_over_a*cad2*Q, eliminating catastrophic cancellation between
+     *  a/k^2*theta and alpha and preserving the exact (chi=0, E=0) limit as cad2 -> 0. */
+    if (pba->has_aest == _TRUE_) {
+      double rho_aest  = pvecback[pba->index_bg_rho_aest];
+      double w_aest    = pvecback[pba->index_bg_w_aest];
+      double cad2_aest = pvecback[pba->index_bg_cad2_aest];
+      double Q_aest    = pvecback[pba->index_bg_Q_aest];
+      double Kp_aest   = pvecback[pba->index_bg_Kp_aest];
+      double KB        = pba->aest_KB;
+      double d_aest    = y[pv->index_pt_delta_aest];
+      double t_aest    = y[pv->index_pt_theta_aest];
+      double chi_aest  = y[pv->index_pt_chi_aest];
+      double E_aest    = y[pv->index_pt_E_aest];
+      double Pi_aest   = cad2_aest * d_aest
+                         + cad2_aest * k2 / (3.0 * a2 * rho_aest) * (KB * E_aest + (2.0 - KB) * chi_aest);
+      double H_phys    = a_prime_over_a / a;
+      double cad2_theta_src = 3.0 * cad2_aest * (a_prime_over_a / k2) * Q_aest * t_aest;
+
+      dy[pv->index_pt_delta_aest] =
+        3.0 * a_prime_over_a * (w_aest * d_aest - Pi_aest)
+        - (1.0 + w_aest) * (t_aest + metric_continuity);
+
+      dy[pv->index_pt_theta_aest] =
+        -(1.0 - 3.0 * cad2_aest) * a_prime_over_a * t_aest
+        + k2 / (1.0 + w_aest) * Pi_aest
+        + metric_euler;
+
+      dy[pv->index_pt_chi_aest] =
+        -3.0 * cad2_aest * a_prime_over_a * chi_aest
+        + a * cad2_theta_src
+        + a * Q_aest / (1.0 + w_aest) * Pi_aest
+        + a * Q_aest * E_aest;
+
+      dy[pv->index_pt_E_aest] =
+        -a_prime_over_a * E_aest
+        + (a / KB) * (
+            Kp_aest * chi_aest
+            - (2.0 - KB) * (
+                Q_aest / (1.0 + w_aest) * Pi_aest
+                + ((1.0 - 3.0 * cad2_aest) * H_phys + Q_aest) * chi_aest
+                + cad2_theta_src
+            )
+        );
     }
 
     /** - ---> scalar field (scf) */

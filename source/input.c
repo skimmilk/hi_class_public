@@ -2818,6 +2818,29 @@ int input_read_parameters_species(struct file_content * pfc,
   }
   class_test(pba->Omega0_cdm<0,errmsg, "You cannot set the cold dark matter density to negative values.");
 
+  /** 4.aest) Skordis-Zlosnik AeST parameters */
+  class_call(parser_read_double(pfc,"Omega_aest",&param1,&flag1,errmsg),errmsg,errmsg);
+  class_call(parser_read_double(pfc,"omega_aest",&param2,&flag2,errmsg),errmsg,errmsg);
+  class_test(((flag1 == _TRUE_) && (flag2 == _TRUE_)),errmsg,
+             "You can only enter one of 'Omega_aest' or 'omega_aest'.");
+  if (flag1 == _TRUE_) pba->Omega0_aest = param1;
+  if (flag2 == _TRUE_) pba->Omega0_aest = param2/pba->h/pba->h;
+  class_test(pba->Omega0_aest < 0., errmsg, "Omega_aest cannot be negative.");
+
+  class_call(parser_read_string(pfc,"aest_type",&string1,&flag1,errmsg),errmsg,errmsg);
+  if (flag1 == _TRUE_) {
+    if (strcmp(string1,"none") == 0) pba->aest_type = 0;
+    else if (strcmp(string1,"quad") == 0) pba->aest_type = 1;
+    else if (strcmp(string1,"higgs") == 0) pba->aest_type = 2;
+    else if (strcmp(string1,"cosh") == 0) pba->aest_type = 3;
+    else if (strcmp(string1,"exp") == 0) pba->aest_type = 4;
+    else class_stop(errmsg,"Unknown aest_type '%s' (expected none, quad, higgs, cosh, exp).",string1);
+  }
+  class_read_double("aest_KB", pba->aest_KB);
+  class_read_double("aest_K2", pba->aest_K2);
+  class_read_double("aest_Q0", pba->aest_Q0);
+  class_read_double("aest_Z0", pba->aest_Z0);
+
   /** 4) (Second part) Omega_0_m (total non-relativistic) */
   class_call(parser_read_double(pfc,"Omega_m",&param1,&flag1,errmsg),
              errmsg,
@@ -3554,6 +3577,7 @@ int input_read_parameters_species(struct file_content * pfc,
   Omega_tot += pba->Omega0_b;
   Omega_tot += pba->Omega0_ur;
   Omega_tot += pba->Omega0_cdm;
+  Omega_tot += pba->Omega0_aest;
   Omega_tot += pba->Omega0_idm;
   Omega_tot += pba->Omega0_dcdmdr;
   Omega_tot += pba->Omega0_idr;
@@ -5940,6 +5964,7 @@ int input_select_perturbations_evolver(struct file_content * pfc,
       (pba->Omega0_idr != 0.) ||
       (pba->Omega0_idm != 0.) ||
       (pba->Omega0_smg != 0.) ||
+      (pba->Omega0_aest != 0.) ||
       (ppt->has_perturbed_recombination == _TRUE_) ||
       (ppt->has_vectors == _TRUE_))
     return _SUCCESS_;
@@ -6435,6 +6460,13 @@ int input_default_params(struct background *pba,
   ppt->has_idm_soundspeed = _FALSE_;
 
   /* ** ADDITIONAL SPECIES ** */
+  pba->Omega0_aest = 0.;
+  pba->aest_type = 0;
+  pba->aest_KB = 0.1;
+  pba->aest_K2 = 9.5e3;
+  pba->aest_Q0 = 1.0e-4;
+  pba->aest_Z0 = 1.0e-17;
+  pba->aest_I0 = 0.;
 
   /** 9) Dark energy contributions */
   pba->Omega0_fld = 0.;
